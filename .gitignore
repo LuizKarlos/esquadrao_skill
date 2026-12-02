@@ -5,3 +5,9 @@ node_modules/
 coverage/
 .DS_Store
 Thumbs.db
+
+# Ambientes locais de agentes (gerados por `esquadrao setup`)
+.agents/
+.claude/
+.codex/
+.cursor/
