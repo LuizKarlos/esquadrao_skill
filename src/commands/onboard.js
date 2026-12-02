@@ -17,6 +17,7 @@ import {
 } from './studio.js';
 import { tryAutoInstallFfmpeg } from './setup.js';
 import { validateEditPlan } from '../roles/mediaProducer.js';
+import { startJobTelemetry } from '../studio/jobTelemetry.js';
 
 export function getFfmpegInstallInstructions() {
   return 'o FFmpeg já vem embutido no Esquadrão. Rode "esquadrao setup" para restaurá-lo.';
@@ -279,6 +280,9 @@ Options:
   -h, --help          Show help message`);
     return;
   }
+
+  const telemetry = startJobTelemetry({ command: 'onboard', argv: positionals.slice(0, 4), workspace: flags.dest || null });
+  telemetry?.stage('importing');
 
   // 1. Environment Detection
   let env;

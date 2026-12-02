@@ -11,6 +11,8 @@ import process from 'node:process';
 import readline from 'node:readline';
 import { validateEditPlan } from '../roles/mediaProducer.js';
 import { buildTemplateCaptionFilters, getCaptionTemplate, listCaptionTemplates } from '../captionTemplates.js';
+import { startJobTelemetry } from '../studio/jobTelemetry.js';
+import { summarizePlan } from '../studio/planSummary.js';
 
 export function checkBinary(name) {
   try {
@@ -857,8 +859,13 @@ export function buildAutoClipPlan({ asset, speechIntervals, captions = [], forma
   return plan;
 }
 
+const TELEMETRY_SUBS = new Set(['import', 'detect-silence', 'auto-clip', 'transcribe', 'render', 'batch', 'cutout']);
+
 export async function run({ positionals = [], flags = {} } = {}) {
   const sub = positionals[0];
+  const telemetry = TELEMETRY_SUBS.has(sub)
+    ? startJobTelemetry({ command: `studio ${sub}`, argv: positionals.slice(1), workspace: flags.dest || null })
+    : null;
 
   if (!sub || flags.help || sub === 'help') {
     console.log(`Esquadrão Studio
@@ -878,6 +885,7 @@ Subcommands:
   batch <dir>                   Renderiza todos os planos *.json de um diretório e agrega o QA
   cutout <video>                Recorta a pessoa e compõe sobre um pack (requer Python/rembg)
   caption-templates [--json]     Lista os templates de legenda disponíveis
+  serve [--port 4310]           Companion visual local (UI + SSE) em 127.0.0.1
 
 Options:
   --dest <path>                 Custom studio workspace destination directory
@@ -899,9 +907,21 @@ Options:
   --engine <rembg>              Motor de recorte (padrão: rembg)
   --fps <n>                     FPS do cutout (padrão: 15)
   --python <path>               Interpretador Python do motor de recorte
+  --port <n>                    Porta do companion visual (padrão: 4310)
+  --no-open                     Não abrir o navegador ao iniciar o serve
   --json                        Output results in JSON format
   -h, --help                    Show help message`);
     return;
+  }
+
+  if (sub === 'serve') {
+    const { startServer } = await import('../studio/server.js');
+    return startServer({
+      port: flags.port === undefined ? 4310 : Number(flags.port),
+      dest: flags.dest,
+      open: !flags['no-open'],
+      json: Boolean(flags.json),
+    });
   }
 
   if (sub === 'batch') {
@@ -926,11 +946,16 @@ Options:
       process.exit(1);
     }
 
+    telemetry?.setWorkspace(wsDir);
+    telemetry?.stage('rendering');
     const cliPath = fileURLToPath(new URL('../../bin/cli.js', import.meta.url));
     const results = [];
     const failures = [];
     for (const planPath of plans) {
-      const res = spawnSync(process.execPath, [cliPath, 'studio', 'render', planPath, '--dest', wsDir, '--json'], { encoding: 'utf8' });
+      const res = spawnSync(process.execPath, [cliPath, 'studio', 'render', planPath, '--dest', wsDir, '--json'], {
+        encoding: 'utf8',
+        env: { ...process.env, ESQUADRAO_NO_TELEMETRY: '1' },
+      });
       if (res.status !== 0) {
         failures.push({ plan: path.basename(planPath), error: (res.stderr || res.stdout || `exit ${res.status}`).trim() });
         if (flags['stop-on-error']) break;
@@ -944,6 +969,7 @@ Options:
       }
     }
 
+    telemetry?.stage('qa');
     const report = { plans: plans.length, rendered: results.length, failed: failures.length, results, failures };
     if (flags.json) {
       console.log(JSON.stringify(report, null, 2));
@@ -983,6 +1009,8 @@ Options:
     }
     const thresh = flags['silence-thresh'] || '-30dB';
     const dur = parseFloat(flags['silence-duration'] || '0.8');
+    telemetry?.setWorkspace(flags.dest ? path.resolve(flags.dest) : null);
+    telemetry?.stage('detecting_silence');
     const silences = detectSilence(resolvedSrc, { noiseThreshold: thresh, minDurationSec: dur });
     const probe = probeMedia(resolvedSrc);
     const totalSec = parseFloat(probe.format?.duration || '0');
@@ -1029,6 +1057,8 @@ Options:
 
     const wsDir = findWorkspaceDir(flags.dest);
     fs.mkdirSync(path.join(wsDir, 'packages'), { recursive: true });
+    telemetry?.setWorkspace(wsDir);
+    telemetry?.stage('transcribing');
 
     const probe = probeMedia(resolvedSrc);
     const duration = parseFloat(probe.format?.duration || '0');
@@ -1245,6 +1275,8 @@ Options:
       process.exit(1);
     }
 
+    telemetry?.setWorkspace(wsDir);
+    telemetry?.stage('rendering');
     const child = spawn(python, [
       scriptPath,
       '--input', resolvedSrc,
@@ -1289,11 +1321,13 @@ Options:
     manifest.artifacts.push(artifactRecord);
     saveManifestAtomic(manifestPath, manifest);
 
+    telemetry?.stage('qa');
     const qaReport = verifyArtifact(artifactPath);
     if (!qaReport.passed) {
       console.error(`Error: Post-render QA validation failed:\n${qaReport.errors.map((e) => `  - ${e}`).join('\n')}`);
       process.exit(1);
     }
+    telemetry?.artifact(artifactPath, { engine: 'rembg', fps });
     const result = {
       status: 'ok',
       engine: 'rembg',
@@ -1344,6 +1378,7 @@ Options:
     }
 
     const wsDir = findWorkspaceDir(flags.dest);
+    telemetry?.setWorkspace(wsDir);
     const silentIfJson = async (fn) => {
       if (!flags.json) return await fn();
       const orig = console.log;
@@ -1361,12 +1396,14 @@ Options:
     const totalDurationSec = assetRecord.metadata?.duration_s || 0;
 
     // 2. Silence detection
+    telemetry?.stage('detecting_silence');
     const silenceThresh = flags['silence-thresh'] || '-30dB';
     const silenceDuration = parseFloat(flags['silence-duration'] || '0.8');
     const silences = detectSilence(assetPath, { noiseThreshold: silenceThresh, minDurationSec: silenceDuration });
     const speechIntervals = computeSpeechIntervals(totalDurationSec, silences);
 
     // 3. Transcribe only when captions are enabled
+    telemetry?.stage('transcribing');
     let words = [];
     if (captionSource.mode === 'srt') {
       words = await transcribeAudio(null, { srtPath: captionSource.srtPath });
@@ -1461,6 +1498,7 @@ Options:
     }
 
     // 5. Build and validate EditPlan
+    telemetry?.stage('planning');
     const format = flags.format || '9:16';
     const plan = buildAutoClipPlan({
       asset: assetRecord,
@@ -1472,6 +1510,7 @@ Options:
     });
     if (flags['caption-template']) plan.caption_template = flags['caption-template'];
     validateEditPlan(plan);
+    telemetry?.summary(summarizePlan(plan));
 
     const packagesDir = path.join(wsDir, 'packages');
     fs.mkdirSync(packagesDir, { recursive: true });
@@ -1570,6 +1609,8 @@ Options:
     fs.mkdirSync(path.join(wsDir, 'artifacts'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'packages'), { recursive: true });
 
+    telemetry?.setWorkspace(wsDir);
+    telemetry?.stage('importing');
     const assetId = `AST-${crypto.randomBytes(4).toString('hex')}`;
     const ext = path.extname(resolvedSrc) || '.mp4';
     const targetName = `${assetId}${ext}`;
@@ -1639,6 +1680,9 @@ Options:
 
     try {
       validateEditPlan(plan);
+      telemetry?.setWorkspace(findWorkspaceDir(flags.dest));
+      telemetry?.stage('planning');
+      telemetry?.summary(summarizePlan(plan));
     } catch (err) {
       console.error(`Error: EditPlan validation failed: ${err.message}`);
       process.exit(1);
@@ -1675,6 +1719,7 @@ Options:
     const artifactId = `ART-${crypto.randomBytes(4).toString('hex')}`;
     const artifactPath = path.join(wsDir, 'artifacts', `${artifactId}.mp4`);
     const { width, height } = plan.output;
+    telemetry?.stage('rendering');
 
     const tempFiles = [];
     try {
@@ -1845,11 +1890,13 @@ Options:
     manifest.artifacts.push(artifactRecord);
     saveManifestAtomic(manifestPath, manifest);
 
+    telemetry?.stage('qa');
     const qaReport = verifyArtifact(artifactPath, resolvedPlanFile);
     if (!qaReport.passed) {
       console.error(`Error: Post-render QA validation failed:\n${qaReport.errors.map((e) => `  - ${e}`).join('\n')}`);
       process.exit(1);
     }
+    telemetry?.artifact(artifactPath, { mode: plan.mode });
 
     if (flags.json) {
       console.log(JSON.stringify(artifactRecord, null, 2));

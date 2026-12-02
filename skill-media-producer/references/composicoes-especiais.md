@@ -96,4 +96,4 @@ Critérios de aceite:
 
 - Split: `podpah-neymar-split-pack.mp4` (protótipo externo, 60 s, 1080×1920) e teste `split_bottom full loops a short b-roll`.
 - Cutout: `podpah-neymar-cutout-pack.mp4` (protótipo externo, 60 s, 1080×1920, cor corrigida) e teste de contrato do comando.
-- Suíte: 96 testes (94 aprovados + 2 skips condicionais), lint em 40 arquivos.
+- Suíte: 129 testes (127 aprovados + 2 skips condicionais), lint em 50 arquivos.

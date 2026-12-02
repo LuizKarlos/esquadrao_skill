@@ -155,6 +155,51 @@ Orienta agentes a selecionar trechos de 30s a 60s (ajustáveis conforme a ideia)
 - **Limites:** o cutout é experimental, não tem cache de máscaras nem aceleração GPU; halo pode aparecer em cabelo/fone em frames difíceis.
 - **Especificação completa, comandos e critérios:** [`skill-media-producer/references/composicoes-especiais.md`](./skill-media-producer/references/composicoes-especiais.md).
 
+#### 2.2.16. Companion Visual Local e Observabilidade Ao Vivo (`esquadrao studio serve`)
+
+> **Estado:** **ENTREGUE — CLI-15.** Implementado em `src/studio/` (`stateDir`, `jobTelemetry`, `planSummary`, `previewCache`, `server`), em `assets/studio-ui/index.html` e no dispatch de `src/commands/studio.js`; os nove critérios do §8.3 são cobertos por `tests/serve.test.js`.
+
+- **Sintaxe:**
+  ```bash
+  esquadrao studio serve [--port 4310] [--dest <workspace>] [--no-open] [--json]
+  ```
+- **Papel:** companion visual local para acompanhar a produção e, opcionalmente, dispará-la. Opera em **modo híbrido**:
+  - **Observador ao vivo** de execuções disparadas pela LLM no terminal (`render`, `auto-clip`, `batch`, `cutout`, `onboard`), lendo a ponte de telemetria descrita abaixo;
+  - **Disparador opcional** pela UI, com fila de **1 job por vez** (sem paralelismo interno). Jobs observados de outros processos são somente leitura: não entram na fila nem a bloqueiam, e a UI sinaliza quando há concorrência.
+- **Arquitetura:** 100% Node.js stdlib (`node:http`, `node:fs`, `node:path`, `node:child_process`, `node:crypto`), mantendo `dependencies: {}`. Sem Next.js, bundler, banco de dados, fila externa ou serviço em nuvem; a UI é um documento estático empacotado e servido pelo próprio processo.
+- **Ponte de telemetria local** (`<stateDir>/jobs/<job_id>/`):
+  - `job.json`: `id`, `command`, `argv` (sanitizado), `workspace`, `status`, `stage`, `created_at`, `started_at`, `finished_at`, `exit_code`, `error`.
+  - `events.ndjson`: um evento JSON por linha, append-only, com `seq`, `ts`, `type` (`stage`, `log`, `plan_summary`, `artifact`, `end`), `stage` e `payload`.
+  - `pid`: PID do processo instrumentado, para cancelamento e detecção de órfãos.
+  - **Escrita atômica:** `job.json` e `pid` são gravados em `.tmp-<rand>` e promovidos com `fs.renameSync`; `events.ndjson` recebe uma linha completa por `fs.appendFileSync`. Leitura tolera a última linha parcial (job em execução).
+  - **Instrumentação sem quebra de contrato:** `render`, `auto-clip`, `batch`, `cutout` e `onboard` publicam telemetria **por padrão** em `<stateDir>/jobs/<job_id>/`, sem exigir variável de ambiente nem intervenção da LLM. Quando `ESQUADRAO_JOB_DIR` está definido (caso dos filhos iniciados pelo `serve`), esse diretório é reutilizado; quando `ESQUADRAO_NO_TELEMETRY=1`, a gravação é desativada. As saídas CLI e `--json` permanecem **byte a byte inalteradas** nos dois modos.
+  - Qualquer processo pode publicar um job gravando no diretório; o servidor faz tail de `events.ndjson` com `fs.watch` e fallback de polling de 500 ms.
+- **Cache sob demanda de previews:** `GET /api/previews/:id.mp4` gera, na primeira chamada, um clipe de **5 s** por preset de legenda, **sem áudio** (`-an`), em `<stateDir>/previews/<id>-<hash8>.mp4`. Reutiliza o mesmo motor `drawtext`, o canvas de referência 640x360 e as fontes de `assets/fonts/` do render real; o hash cobre o preset e a versão do CLI, invalidando o cache a cada mudança.
+- **Contrato HTTP/SSE:**
+
+| Método | Rota | Contrato |
+| :--- | :--- | :--- |
+| `GET` | `/` | Página única da UI; o token efêmero é entregue no fragmento `#t=<token>` da URL anunciada pelo comando (nunca em query string). |
+| `GET` | `/api/catalog` | Catálogo semântico de `<workspace>/.esquadrao/broll-catalog.json` (`id`, `pack`, `filename`, `duration_ms`, `description`, `tags`) e a lista dos nove templates de legenda. |
+| `GET` | `/api/previews/:id.mp4` | MP4 de 5 s do preset; `Accept-Ranges: bytes`, `206 Partial Content` + `Content-Range` quando houver `Range`; `404` para ID inválido; `ETag` pelo hash. |
+| `GET` | `/api/workspaces` | Allowlist de `workspaces.json` (nome, caminho, existência) e workspace ativo. |
+| `GET` | `/api/jobs` | Jobs conhecidos, mais recentes primeiro (limite 100), com `status`, `stage` e `exit_code`. |
+| `GET` | `/api/jobs/:id/events` | SSE (`text/event-stream`): replay dos eventos existentes e stream ao vivo; estágios canônicos, resumo humano determinístico do `EditPlan v1` e logs sanitizados. |
+| `POST` | `/api/jobs` | Cria job (`command`, `workspace`, `args`); valida allowlist e contrato de flags; `202` com `job_id`, `409` se a fila da UI estiver ocupada, `400` para entrada inválida. |
+| `POST` | `/api/jobs/:id/cancel` | Envia `SIGINT` ao PID registrado; `202` quando aceito, `409` se o job já terminou. |
+| `GET` | `/api/artifacts/:id` | MP4 de `artifacts/` resolvido pelo `studio.json` do workspace permitido; `Accept-Ranges`/`206`, `404` se ausente ou fora do workspace. |
+
+- **Estágios canônicos do SSE:** `queued` → `importing` → `detecting_silence` → `transcribing` → `planning` → `rendering` → `qa` → `done` | `failed` | `canceled`. Cada comando emite apenas os estágios que executa, sempre nessa ordem; estágios não aplicáveis são omitidos, nunca emitidos fora de ordem. `failed` e `canceled` são terminais e trazem `error`/`signal`.
+- **Resumo humano determinístico:** a partir do `EditPlan v1`, o servidor deriva uma linha estável em pt-BR — por exemplo `1 clipe · 30,0 s · 1080x1920 · 12 legendas (mrbeast-yellow) · 1 B-roll fullscreen · 1 trilha com ducking`. Formatação fixa (uma casa decimal, ordem fixa dos blocos), sem LLM e sem variação entre execuções iguais.
+- **Logs sanitizados:** remove sequências ANSI, redige padrões de credencial (`sk-...`, `atlas_...`, `mb_...`, `Bearer ...`) e substitui o caminho absoluto do workspace por `<workspace>`; mantém ring buffer de 500 linhas por job.
+- **Trava de segurança:**
+  - **Bind estrito:** escuta apenas em `127.0.0.1` (nunca `0.0.0.0`/`::`); porta padrão `4310`, com erro acionável se ocupada.
+  - **Token efêmero de sessão:** 32 bytes aleatórios por execução, mantidos apenas em memória; exigidos em `X-Esquadrao-Token` (ou cabeçalho `Authorization` com esquema Bearer) para todo `/api/*`. SSE é consumido por `fetch` com header — `EventSource` não é usado justamente para não colocar token em URL. Token ausente/errado → `401`; origem cruzada → `403`.
+  - **`<stateDir>` multiplataforma:** `ESQUADRAO_STATE_DIR` quando definido; no Linux `${XDG_STATE_HOME:-$HOME/.local/state}/esquadrao`; no macOS `~/Library/Application Support/esquadrao`; no Windows `%LOCALAPPDATA%\esquadrao`. `--dest` define o workspace, nunca o estado.
+  - **Allowlist explícita:** `<stateDir>/workspaces.json` lista os workspaces autorizados; toda rota resolve o caminho com `realpath` e rejeita `..`, symlink para fora e workspace não listado (`403`).
+  - **Sem shell:** `execFile`/`spawn` com array de argumentos e `shell: false`; nenhuma flag é concatenada em string de comando.
+  - **Zero segredos:** o ambiente do filho é montado por allowlist (`PATH`, `HOME`, `TMPDIR`/`TEMP`, `SystemRoot`, `ComSpec`, `PATHEXT`, `LANG`, `ESQUADRAO_*`). `OPENAI_API_KEY`, credenciais Supabase/Stripe e afins não são lidos, herdados nem expostos ao navegador. Por consequência, `--openai` é rejeitado em jobs criados pela UI (`400`); para usar OpenAI, rode no terminal como hoje, ou passe `--captions`/`--no-captions`.
+
 ### 2.3. Configuração Multi-Harness (`esquadrao setup`)
 Distribui as 18 skills empacotadas e os scripts auxiliares para os diretórios locais dos agentes de IA suportados e detecta os demais harnesses presentes no workspace do usuário:
 - **Catálogo semântico local:** copia `assets/broll-catalog.json` para `<workspace>/.esquadrao/broll-catalog.json`. O arquivo traz `id`, `pack`, `filename`, `duration_ms`, `description` e `tags` de cada take. A LLM do usuário lê esse arquivo na máquina dele e escolhe os vídeos a partir da transcrição; nada é enviado para fora.
@@ -210,18 +255,18 @@ Todos os scripts são construídos com biblioteca padrão do Node.js e executam 
 
 ## 5. Garantia da Qualidade e Suíte de Testes
 
-A integridade do CLI é atestada deterministicamente pelo test runner nativo do Node.js (96 testes, com skips condicionais para Whisper local e ausência do motor) e pelo linter (40 arquivos verificados):
+A integridade do CLI é atestada deterministicamente pelo test runner nativo do Node.js (129 testes, com skips condicionais para Whisper local e ausência do motor) e pelo linter (50 arquivos verificados):
 ```bash
 npm test
 npm run lint
 ```
 A suíte cobre:
-- CLI core: argumentos, ajuda, versão e códigos de erro de saída (96 testes; skips condicionais de Whisper local).
+- CLI core: argumentos, ajuda, versão e códigos de erro de saída (129 testes; skips condicionais de Whisper local).
 - Onboard em todos os 3 modos (`dark`, `edit_only`, `podcast_clip`).
 - Studio engine: integridade do `studio.json`, cancelamento via SIGINT, proteção de caracteres de legendas e validação de QA.
 - Oráculos de papéis e autoridades (12 papéis canônicos).
 - Testes de estresse com 50 nós lineares e paralelos nos scripts autônomos.
-- Verificação de estilo em 40 arquivos via lint sem pendências.
+- Verificação de estilo em 50 arquivos via lint sem pendências.
 
 ---
 
@@ -242,8 +287,8 @@ A suíte cobre:
 
 ### 8.1. Método de Verificação e Evidências Operacionais
 A auditoria das capacidades do pacote `@esquadrao/cli` (versão 1.7.0) foi executada em 2026-11-11 por inspeção direta de código, verificação do manifesto e execução determinística de testes:
-1. **Suíte de Testes Unitários e Integração:** `npm test` executou 96 testes distribuídos em 15 arquivos de teste, com skips condicionais para Whisper local e ausência do motor (`0 fail`).
-2. **Auditoria Estática de Código:** `npm run lint` validou a conformidade sintática e estilística em 40 arquivos de código-fonte sem avisos ou falhas.
+1. **Suíte de Testes Unitários e Integração:** `npm test` executou 129 testes distribuídos em 19 arquivos de teste, com skips condicionais para Whisper local e ausência do motor (`0 fail`).
+2. **Auditoria Estática de Código:** `npm run lint` validou a conformidade sintática e estilística em 50 arquivos de código-fonte sem avisos ou falhas.
 3. **Inspeção de Estrutura do Estúdio:** Execução real de `esquadrao studio init` em diretório temporário isolado confirmou a criação exclusiva dos diretórios `assets/`, `packages/`, `artifacts/` e do arquivo `studio.json`. Os diretórios `editplans/`, `renders/` e `qa/` não são gerados pelo comando.
 4. **Inspeção de Dependências e Runtime:** O manifesto `package.json` declara `dependencies: {}` e `optionalDependencies: { "@xenova/transformers": "^2.17.2" }`. O motor local é opcional: se a instalação do pacote opcional falhar, `--local` retorna erro acionável e o restante do CLI permanece funcional.
 5. **Inventário de Papéis e Habilidades:** Validação via `esquadrao role list --json` confirmou os 12 papéis técnicos canônicos. O comando `esquadrao setup` distribui 18 skills empacotadas e os scripts auxiliares para os diretórios dos agentes suportados.
@@ -278,6 +323,7 @@ A auditoria das capacidades do pacote `@esquadrao/cli` (versão 1.7.0) foi execu
 | Interface CLI (`--help`) | Entregue | Operacional | Help 1.7.0 lista `--broll`, `--music`, `--layout`, `--overlay-duration`, `--background`, `--engine`, `--fps`, `--python` e `--stop-on-error`. | CLI-10 |
 | Documentação do estúdio | Corrigido | Sincronizado | Estrutura de pastas e métricas de teste alinhadas aos fatos reais. | CLI-11 |
 | Templates de legenda (9 presets) | Entregue | Operacional | `--caption-template` e `captions[].template` aplicam os nove presets, sem fundo sólido. | CLI-12 |
+| Companion visual local (`studio serve`) | Entregue | Operacional | UI estática em 3 telas, telemetria padrão em `<stateDir>/jobs/`, previews de 5 s com HTTP Range, SSE, fila de 1 job, cancelamento por SIGINT e bind em `127.0.0.1` com token efêmero. | §2.2.16 / CLI-15 |
 
 ### 8.3. Backlog Técnico Priorizado
 
@@ -324,6 +370,20 @@ A auditoria das capacidades do pacote `@esquadrao/cli` (versão 1.7.0) foi execu
   *Status:* **RESOLVIDO em 1.6.0** — `--layout` + `--overlay-duration full`; pack silenciado e repetido em loop; teste em `tests/autoclip.test.js`.
   *Contexto:* O formato "podcast em cima + pack embaixo" exigia `EditPlan` manual e `studio render`.
   *Meta:* Expor `--layout split_bottom` e duração de overlay total no `auto-clip`, com pack silenciado, loop/corte e teste de render.
+- **CLI-15: Companion visual local e observabilidade ao vivo (`studio serve`)**
+  *Status:* **RESOLVIDO** — `studio serve` implementado conforme o §2.2.16; os nove critérios abaixo são verificados em `tests/serve.test.js`.
+  *Contexto:* a LLM executa o pipeline no terminal e o usuário não tem como ver templates, packs e progresso sem pedir prints ou abrir os arquivos manualmente. Faltam também um canal estável de telemetria e um disparador local com trava de segurança.
+  *Meta:* entregar o servidor visual descrito no §2.2.16 — Node stdlib, bind em `127.0.0.1`, token efêmero, allowlist de workspaces, 1 job por vez na UI e leitura passiva de jobs de terminal — sem alterar as saídas CLI/JSON existentes.
+  *Critérios de aceite:*
+  1. `esquadrao studio serve --help` lista `--port`, `--dest`, `--no-open` e `--json`; o processo escuta em `127.0.0.1` e `server.address().address` é exatamente `127.0.0.1`.
+  2. `--json` emite `{"status":"listening","url":"http://127.0.0.1:<port>/","port":<port>,"state_dir":"<path>"}` (sem imprimir chaves de terceiros).
+  3. Job disparado pela UI percorre os estágios aplicáveis na ordem canônica e termina em `done`/`failed`; `job.json`, `events.ndjson` e `pid` existem e `job.json` é legível mesmo com o job em andamento.
+  4. `render`, `auto-clip`, `batch`, `cutout` e `onboard` produzem saída CLI e `--json` byte a byte iguais às da execução sem `serve` (teste de regressão com plano fixo).
+  5. `GET /api/previews/:id.mp4` responde `200` com `Accept-Ranges`, `206` com `Content-Range` correto para `Range` válido e `404` para ID inexistente; o arquivo tem 5 s e nenhum stream de áudio.
+  6. SSE faz replay do histórico e entrega eventos ao vivo; `POST /api/jobs` com job ativo retorna `409`; `POST /api/jobs/:id/cancel` encerra com `SIGINT` e marca `canceled`, sem processo órfão.
+  7. Requisição a `/api/*` sem token retorna `401`; workspace fora de `workspaces.json`, caminho com `..` ou symlink externo retorna `403`; nenhuma rota devolve `OPENAI_API_KEY`, Supabase ou Stripe.
+  8. O ambiente do processo filho não contém `OPENAI_API_KEY` (teste com a variável definida no host) e `--openai` em `POST /api/jobs` retorna `400`.
+  9. `package.json` permanece com `dependencies: {}`; `npm run lint` e `npm test` verdes, com teste dedicado em `tests/serve.test.js` cobrindo rotas, Range, cancelamento e segurança.
 
 #### Prioridade P2 (Polimento de Interface e Higiene de Repositório)
 - **CLI-09: Depreciação e remoção do alias legado `esquadrao-skill`**

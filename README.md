@@ -80,6 +80,9 @@ esquadrao studio render <editplan.json>
 esquadrao studio batch <dir> [--dest <path>] [--stop-on-error] [--json]
 esquadrao studio qa <artifact.mp4> [--plan <editplan.json>]
 esquadrao studio cutout <video.mp4> --background <pack.mp4> [--python <interpretador>] [--fps 15]
+
+# Companion visual local (CLI-15): observa os jobs da LLM e permite disparar 1 job pela UI
+esquadrao studio serve [--port 4310] [--dest <workspace>] [--no-open] [--json]
 ```
 
 ## Primeiro acesso
@@ -140,6 +143,17 @@ workspace/
 ├── artifacts/    # Vídeos finais renderizados (.mp4); QA é emitido em JSON/stdout
 └── studio.json   # Manifesto do estúdio e inventário de assets registrados
 ```
+
+## Companion visual local (CLI-15)
+
+O `studio serve` mantém a LLM no terminal e o usuário no navegador, no mesmo workspace:
+
+1. A LLM roda `esquadrao studio import`, `auto-clip`, `render` ou `batch` normalmente.
+2. O usuário abre `esquadrao studio serve` (ou apenas observa, se o job foi disparado pela LLM) e vê os nove templates de legenda, os packs do `.esquadrao/broll-catalog.json` e o progresso do job em tempo real.
+3. A página mostra o estágio atual (`queued` → `importing` → `detecting_silence` → `transcribing` → `planning` → `rendering` → `qa` → `done`/`failed`/`canceled`), um resumo humano do `EditPlan` e o vídeo final assim que o QA aprova.
+4. Opcionalmente, a UI dispara **um job por vez** no workspace autorizado — sempre em `127.0.0.1`, com token efêmero de sessão.
+
+O servidor é Node stdlib (`dependencies: {}`), não usa Next.js, banco ou nuvem e não lê `OPENAI_API_KEY`, Supabase ou Stripe. Contrato completo e critérios de aceite: [`SPEC.md §2.2.16`](./SPEC.md#2216-companion-visual-local-e-observabilidade-ao-vivo-esquadrao-studio-serve).
 
 ## Exemplos de EditPlan por Modo
 
@@ -360,6 +374,7 @@ All scripts run directly with Node.js stdlib (zero dependencies):
 - **Enquadramento de fonte widescreen:** uma fonte 16:9 em saída 9:16 é ajustada com `scale=decrease` + `pad` (tarjas); não há recorte inteligente com tracking de rosto.
 - **Legendas palavra por palavra:** timestamps reais por palavra vêm de `--openai` ou `--local`; com `--captions` SRT, o tempo é distribuído linearmente entre as palavras do bloco.
 - **Recorte de pessoa com troca de fundo:** `studio cutout` é experimental e exige Python com `rembg`, `onnxruntime`, `opencv-python-headless` e `numpy`; sem isso, falha com instrução. Saída 9:16, 15 fps por padrão, ~18–20 min de CPU por 60 s. Sem cache de máscaras ou GPU nesta versão. Detalhes em [`skill-media-producer/references/composicoes-especiais.md`](./skill-media-producer/references/composicoes-especiais.md).
+- **Companion visual:** `studio serve` (CLI-15) abre a UI apenas em `127.0.0.1`, com token efêmero e allowlist de workspaces; não há túnel, exposição de rede nem leitura de chaves. Previews são gerados sob demanda (5 s por template) e cacheados em `<stateDir>/previews/`.
 
 ## Testing
 

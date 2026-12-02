@@ -45,6 +45,8 @@ const { values: flags, positionals } = parseArgs({
     'min-dur': { type: 'string' },
     'max-dur': { type: 'string' },
     'stop-on-error': { type: 'boolean' },
+    port: { type: 'string' },
+    'no-open': { type: 'boolean' },
   },
   allowPositionals: true,
   strict: false,
@@ -68,7 +70,7 @@ Usage:
 Commands:
   setup       Instala os skills nos ambientes de agentes (.agents, .claude, .codex, .cursor)
   role        Lista, inspeciona e executa papéis canônicos da esteira
-  studio      Estúdio local de vídeo: init, import, render, qa, batch, auto-clip, cutout, caption-templates
+  studio      Estúdio local de vídeo: init, import, render, qa, batch, auto-clip, cutout, serve, caption-templates
   onboard     Guia interativo: da mídia bruta ao primeiro corte renderizado
   version     Exibe a versão do CLI
   help        Exibe mensagens de ajuda
@@ -77,6 +79,8 @@ Options:
   -h, --help                Show help
   -v, --version             Show version
   --json                    Output results in JSON format
+  --port <n>                Porta do companion visual (padrão: 4310)
+  --no-open                 Não abrir o navegador ao iniciar o studio serve
   --dest <path>             Custom destination directory for skills or workspace
   --mode <mode>             Video mode for onboarding (edit_only, dark, podcast_clip)
   --file <path>             Source media file for onboarding (can be repeated)

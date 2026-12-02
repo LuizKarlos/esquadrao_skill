@@ -112,6 +112,32 @@ O comando emite o resumo com total de silêncio expurgado, quantidade de cortes 
 >
 > **Templates de legenda:** existem nove presets documentados em [`caption-templates.md`](caption-templates.md), disponíveis via `--caption-template <id>` ou `captions[].template`. `--caption-style impact|word|full` permanece como legado.
 
+### Fase de Acompanhamento Visual (`studio serve` — CLI-15)
+
+> **Checagem antes de oferecer:** rode `esquadrao studio serve --help`. Se o comando não existir, a instalação é anterior ao CLI-15; use a alternativa de terminal abaixo e não descreva uma UI ausente.
+
+Conduza o usuário em uma frase objetiva:
+
+```bash
+# Abre o companion local no navegador, observando o workspace atual
+esquadrao studio serve --dest ./workspace
+```
+
+- **Templates:** a página mostra os **nove presets** com preview de 5 s; o usuário escolhe o ID e você aplica em `--caption-template <id>` ou `captions[].template`.
+- **Packs:** navegue pelo `.esquadrao/broll-catalog.json` (campos `pack`, `filename`, `duration_ms`, `description`, `tags`) e proponha 2 a 4 cenas coerentes com a fala; não invente nomes de arquivo.
+- **Ao vivo:** você segue rodando `auto-clip`, `render` ou `batch` no terminal; a tela acompanha os estágios `queued` → `importing` → `detecting_silence` → `transcribing` → `planning` → `rendering` → `qa` → `done`/`failed`/`canceled`, com resumo do plano e o MP4 final.
+- **Limites que você deve declarar:** bind exclusivo em `127.0.0.1`, token efêmero, allowlist de workspaces, **1 job por vez** pela UI, sem Next.js, banco ou nuvem, e sem leitura de `OPENAI_API_KEY`, Supabase ou Stripe. Nunca sugira túnel, `0.0.0.0` ou colar chaves para "liberar" a tela.
+
+**Em instalações anteriores ao CLI-15, entregue o mesmo acompanhamento por texto:**
+
+```bash
+esquadrao studio caption-templates --json          # lista os nove templates
+# leia ./workspace/.esquadrao/broll-catalog.json para escolher packs
+esquadrao studio render ./workspace/packages/editplan.json --dest ./workspace --json
+```
+
+Depois informe: estágio concluído, caminho do artefato e resultado do QA. Não descreva uma UI que não existe.
+
 ---
 
 ## 3. Matriz de Tratamento de Erros Comuns
@@ -159,6 +185,7 @@ Para evitar que o corte fique monótono ("cabeça falante"), a LLM insere B-roll
 - **`layout: "pip"` (Picture-in-Picture):** Quando o orador estiver apontando para um objeto ou reagindo a algo.
 - **`layout: "split_top"` (Entregue em 1.7.0):** Orador embaixo e B-roll em cima, com loop. Use `--overlay-duration full` para manter o pack durante todo o clipe.
 - **Recorte de pessoa / cutout (experimental / CLI-14):** `studio cutout --background <pack> --python <interpretador>` remove o fundo e compõe o pack atrás do orador. Exige Python com `rembg`/OpenCV e custa ~18–20 min de CPU por 60 s em 15 fps; não prometa tempo real. Consulte [`composicoes-especiais.md`](./composicoes-especiais.md).
+- **Cutout não é um layout de overlay:** `overlays[].layout` só aceita `fullscreen`, `pip`, `split_bottom` e `split_top`. Nunca emita `layout: "cutout"`; recorte de pessoa é sempre o subcomando separado `studio cutout`.
 
 ### Passo 4: Trilha Sonora com Ducking
 Importe a música de fundo e configure a atenuação de volume:

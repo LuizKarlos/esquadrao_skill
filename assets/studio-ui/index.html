@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esquadrão Studio — Companion local</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0b0d;
+    --panel: #121418;
+    --panel-2: #171a1f;
+    --line: #262a31;
+    --fg: #e9ecf1;
+    --muted: #9aa3af;
+    --accent: #ffe600;
+    --accent-ink: #12130a;
+    --ok: #3ddc97;
+    --warn: #ffb020;
+    --err: #ff5c6c;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body { font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); }
+  header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px;
+    padding: 14px 22px; border-bottom: 1px solid var(--line); background: rgba(10, 11, 13, .92);
+    backdrop-filter: blur(6px);
+  }
+  .brand { font-weight: 700; letter-spacing: -.01em; margin-right: 10px; }
+  .brand span { color: var(--accent); }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav button {
+    appearance: none; border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 8px 14px; border-radius: 999px; cursor: pointer; font: inherit; font-weight: 600;
+  }
+  nav button:hover { color: var(--fg); background: var(--panel-2); }
+  nav button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+  main { max-width: 1180px; margin: 0 auto; padding: 26px 22px 80px; }
+  section[hidden] { display: none; }
+  h1 { font-size: 26px; letter-spacing: -.02em; margin: 4px 0 6px; }
+  h2 { font-size: 18px; margin: 0 0 12px; letter-spacing: -.01em; }
+  p.lead { color: var(--muted); margin: 0 0 22px; max-width: 72ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .card h3 { margin: 0 0 2px; font-size: 14.5px; }
+  .card .meta { color: var(--muted); font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .card video { width: 100%; aspect-ratio: 9/16; border-radius: 10px; background: #000; margin: 10px 0; object-fit: cover; }
+  .pack { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .pack:last-child { border-bottom: 0; }
+  .pack small { color: var(--muted); display: block; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 6px; font-weight: 700; }
+  select, input, textarea {
+    width: 100%; background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; font: inherit;
+  }
+  textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; min-height: 64px; resize: vertical; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+  button.primary {
+    background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px;
+    padding: 11px 18px; font: inherit; font-weight: 700; cursor: pointer;
+  }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost {
+    background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.danger { color: var(--err); border-color: rgba(255, 92, 108, .4); }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .stages { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 6px; }
+  .stage {
+    font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  .stage.active { border-color: var(--accent); color: var(--accent); }
+  .stage.done { border-color: rgba(61, 220, 151, .45); color: var(--ok); }
+  .stage.failed, .stage.canceled { border-color: rgba(255, 92, 108, .5); color: var(--err); }
+  .summary { margin: 12px 0 0; padding: 11px 14px; border: 1px solid rgba(255, 230, 0, .35); border-left: 3px solid var(--accent); border-radius: 8px; background: rgba(255, 230, 0, .06); font-size: 13.5px; }
+  pre.log {
+    background: #07080a; border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+    height: 260px; overflow: auto; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
+    white-space: pre-wrap; margin: 12px 0 0;
+  }
+  .pill { display: inline-block; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.ok { color: var(--ok); border-color: rgba(61, 220, 151, .4); }
+  .pill.err { color: var(--err); border-color: rgba(255, 92, 108, .4); }
+  .job { border-bottom: 1px solid var(--line); padding: 12px 0; }
+  .job:last-child { border-bottom: 0; }
+  .job-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .job video { width: 100%; max-height: 420px; border-radius: 10px; background: #000; margin-top: 10px; }
+  .empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: #1b1f26; border: 1px solid var(--line); padding: 12px 16px; border-radius: 10px; max-width: 380px; }
+  .toast.err { border-color: rgba(255, 92, 108, .5); color: var(--err); }
+  @media (max-width: 720px) { .row { grid-template-columns: 1fr; } main { padding: 18px 14px 60px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Esquadrão <span>Studio</span></div>
+  <nav role="tablist" aria-label="Telas">
+    <button role="tab" data-screen="catalog" aria-selected="true">Catálogo Visual</button>
+    <button role="tab" data-screen="run" aria-selected="false">Execução Ao Vivo</button>
+    <button role="tab" data-screen="result" aria-selected="false">Resultado &amp; QA</button>
+  </nav>
+</header>
+
+<main>
+  <section id="screen-catalog">
+    <h1>Catálogo Visual</h1>
+    <p class="lead">Nove templates de legenda com preview de 5 s gerado localmente, e os packs descritos no catálogo semântico do workspace. Tudo lido da sua máquina.</p>
+    <h2>Templates de legenda</h2>
+    <div id="templates" class="grid"><div class="empty">Carregando templates…</div></div>
+    <h2 style="margin-top:30px">Packs locais</h2>
+    <div class="panel" id="packs"><div class="empty">Nenhum pack carregado.</div></div>
+  </section>
+
+  <section id="screen-run" hidden>
+    <h1>Execução Ao Vivo</h1>
+    <p class="lead">Dispare um job no workspace autorizado e acompanhe os estágios. A fila da interface aceita um job por vez; execuções feitas pela LLM no terminal aparecem apenas como observação.</p>
+    <div class="panel">
+      <div class="row">
+        <div>
+          <label for="workspace">Workspace</label>
+          <select id="workspace"></select>
+        </div>
+        <div>
+          <label for="command">Comando</label>
+          <select id="command">
+            <option value="render">studio render &lt;editplan.json&gt;</option>
+            <option value="auto-clip">studio auto-clip &lt;video&gt;</option>
+            <option value="batch">studio batch &lt;dir&gt;</option>
+            <option value="cutout">studio cutout &lt;video&gt; --background &lt;pack&gt;</option>
+            <option value="onboard">onboard</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <label for="args">Argumentos (separados por espaço)</label>
+        <textarea id="args" placeholder="packages/editplan.json --caption-template mrbeast-yellow"></textarea>
+        <p class="hint">Sem <code>--openai</code>: a UI nunca lê ou repassa <code>OPENAI_API_KEY</code>. Para transcrição remota, rode no terminal.</p>
+      </div>
+      <div class="actions">
+        <button class="primary" id="start">Iniciar job</button>
+        <button class="ghost danger" id="cancel" disabled>Cancelar job</button>
+        <button class="ghost" id="goto-result" hidden>Ver resultado &amp; QA</button>
+        <span class="hint" id="run-status">Nenhum job em execução.</span>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Estágios</h2>
+      <div class="stages" id="stages"></div>
+      <div class="summary" id="summary" hidden></div>
+      <pre class="log" id="log" aria-live="polite"></pre>
+    </div>
+  </section>
+
+  <section id="screen-result" hidden>
+    <h1>Resultado &amp; QA</h1>
+    <p class="lead">Histórico local de jobs. Quando o QA aprova, o MP4 final aparece aqui para revisão antes de publicar.</p>
+    <div class="panel" id="jobs"><div class="empty">Nenhum job registrado.</div></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const STAGES = ['queued','importing','detecting_silence','transcribing','planning','rendering','qa','done','failed','canceled'];
+  const LABELS = {
+    queued: 'na fila', importing: 'importando', detecting_silence: 'detectando silêncio',
+    transcribing: 'transcrevendo', planning: 'planejando', rendering: 'renderizando',
+    qa: 'verificando QA', done: 'concluído', failed: 'falhou', canceled: 'cancelado'
+  };
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  let token = hash.get('t') || sessionStorage.getItem('esq.token') || '';
+  if (token) sessionStorage.setItem('esq.token', token);
+  let activeJob = null;
+  let streamAbort = null;
+  let observedJobId = null;
+  let blobs = [];
+
+  const el = (id) => document.getElementById(id);
+
+  function toast(message, isError = false) {
+    const node = document.createElement('div');
+    node.className = 'toast' + (isError ? ' err' : '');
+    node.textContent = message;
+    document.body.appendChild(node);
+    setTimeout(() => node.remove(), 6000);
+  }
+
+  async function api(path, options = {}) {
+    if (!token) throw new Error('Token ausente: abra a URL impressa pelo comando serve (com #t=...).');
+    const res = await fetch(path, {
+      ...options,
+      headers: { 'X-Esquadrao-Token': token, ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) },
+    });
+    if (!res.ok) {
+      let detail = {};
+      try { detail = await res.json(); } catch {}
+      throw new Error(detail.error || ('HTTP ' + res.status));
+    }
+    return res;
+  }
+
+  function show(screen) {
+    for (const button of document.querySelectorAll('nav button')) {
+      button.setAttribute('aria-selected', String(button.dataset.screen === screen));
+    }
+    for (const section of document.querySelectorAll('main section')) {
+      section.hidden = section.id !== 'screen-' + screen;
+    }
+    if (screen === 'result') loadJobs();
+    if (screen === 'run') loadWorkspaces();
+  }
+
+  async function loadTemplates() {
+    const box = el('templates');
+    try {
+      const data = await (await api('/api/catalog')).json();
+      if (!data.templates.length) { box.innerHTML = '<div class="empty">Nenhum template disponível.</div>'; return; }
+      box.innerHTML = '';
+      for (const template of data.templates) {
+        const card = document.createElement('article');
+        card.className = 'card';
+        const title = document.createElement('h3');
+        title.textContent = template.name;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = template.id + ' · ' + template.font + ' · ' + template.font_size + 'px';
+        const video = document.createElement('video');
+        video.muted = true; video.loop = true; video.playsInline = true; video.autoplay = true;
+        video.setAttribute('aria-label', 'Preview do template ' + template.name);
+        card.append(title, meta, video);
+        box.appendChild(card);
+        api('/api/previews/' + encodeURIComponent(template.id) + '.mp4')
+          .then((res) => res.blob())
+          .then((blob) => { const url = URL.createObjectURL(blob); blobs.push(url); video.src = url; })
+          .catch(() => { meta.textContent += ' · preview indisponível'; });
+      }
+      const packs = el('packs');
+      if (!data.items.length) {
+        packs.innerHTML = '<div class="empty">Nenhum pack em .esquadrao/broll-catalog.json neste workspace.</div>';
+      } else {
+        packs.innerHTML = '';
+        for (const item of data.items.slice(0, 200)) {
+          const row = document.createElement('div');
+          row.className = 'pack';
+          const left = document.createElement('div');
+          const name = document.createElement('div');
+          name.textContent = item.filename || item.id;
+          const desc = document.createElement('small');
+          desc.textContent = [item.pack, item.description, (item.tags || []).join(', ')].filter(Boolean).join(' · ');
+          left.append(name, desc);
+          const dur = document.createElement('span');
+          dur.className = 'pill';
+          dur.textContent = item.duration_ms ? (item.duration_ms / 1000).toFixed(1) + ' s' : (item.pack || 'pack');
+          row.append(left, dur);
+          packs.appendChild(row);
+        }
+      }
+    } catch (err) {
+      box.innerHTML = '<div class="empty">' + err.message + '</div>';
+    }
+  }
+
+  async function loadWorkspaces() {
+    const select = el('workspace');
+    try {
+      const data = await (await api('/api/workspaces')).json();
+      select.innerHTML = '';
+      for (const workspace of data.workspaces) {
+        const option = document.createElement('option');
+        option.value = workspace.path;
+        option.textContent = workspace.name + ' — ' + workspace.path;
+        option.selected = workspace.path === data.active;
+        select.appendChild(option);
+      }
+      if (!data.workspaces.length) {
+        const option = document.createElement('option');
+        option.textContent = 'Nenhum workspace autorizado';
+        select.appendChild(option);
+      }
+    } catch (err) {
+      select.innerHTML = '<option>' + err.message + '</option>';
+    }
+  }
+
+  function splitArgs(text) {
+    const source = String(text || '').trim();
+    if (!source) return [];
+    const args = [];
+    const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
+    let match;
+    while ((match = pattern.exec(source))) {
+      args.push(match[1] !== undefined ? match[1] : (match[2] !== undefined ? match[2] : match[3]));
+    }
+    return args;
+  }
+
+  function renderStages(current, terminal) {
+    const box = el('stages');
+    box.innerHTML = '';
+    const currentIndex = STAGES.indexOf(current);
+    for (const stage of STAGES) {
+      const chip = document.createElement('span');
+      chip.className = 'stage';
+      chip.textContent = LABELS[stage] || stage;
+      if (stage === current || (terminal && stage === current)) chip.classList.add(stage === 'failed' || stage === 'canceled' ? stage : 'active');
+      else if (!terminal && currentIndex > -1 && STAGES.indexOf(stage) < currentIndex && !['done','failed','canceled'].includes(stage)) chip.classList.add('done');
+      box.appendChild(chip);
+    }
+  }
+
+  function appendLog(line) {
+    const log = el('log');
+    log.textContent += line + '\n';
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function follow(jobId, options = {}) {
+    if (streamAbort) streamAbort.abort();
+    const controller = new AbortController();
+    streamAbort = controller;
+    el('log').textContent = '';
+    el('summary').hidden = true;
+    el('summary').textContent = '';
+    el('goto-result').hidden = true;
+    activeJob = jobId;
+    el('cancel').disabled = false;
+    el('start').disabled = false;
+    el('run-status').textContent = options.external
+      ? 'Observando execução externa (' + (options.command || jobId) + ')'
+      : 'Job ' + jobId + ' em execução.';
+    try {
+      const res = await fetch('/api/jobs/' + encodeURIComponent(jobId) + '/events', {
+        headers: { 'X-Esquadrao-Token': token }, signal: controller.signal,
+      });
+      if (!res.ok || !res.body) throw new Error('SSE indisponível (HTTP ' + res.status + ')');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() || '';
+        for (const frame of frames) {
+          const dataLine = frame.split('\n').find((l) => l.startsWith('data: '));
+          if (!dataLine) continue;
+          let event;
+          try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
+          if (event.type === 'stage') {
+            renderStages(event.stage, ['done','failed','canceled'].includes(event.stage));
+            appendLog('[' + event.stage + '] ' + (LABELS[event.stage] || ''));
+            if (['done','failed','canceled'].includes(event.stage)) {
+              el('cancel').disabled = true;
+              el('start').disabled = false;
+              el('run-status').textContent = options.external
+                ? 'Execução externa (' + (options.command || jobId) + '): ' + (LABELS[event.stage] || event.stage) + '.'
+                : 'Job ' + jobId + ': ' + (LABELS[event.stage] || event.stage) + '.';
+              if (event.stage === 'done') el('goto-result').hidden = false;
+              controller.abort();
+              return;
+            }
+          } else if (event.type === 'log') {
+            appendLog(String(event.payload && event.payload.line || ''));
+          } else if (event.type === 'plan_summary') {
+            const text = String(event.payload && event.payload.text || '');
+            const box = el('summary');
+            box.textContent = text;
+            box.hidden = !text;
+            appendLog('Resumo: ' + text);
+          } else if (event.type === 'artifact') {
+            appendLog('Artefato: ' + (event.payload && event.payload.path || ''));
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        appendLog('Erro no stream: ' + err.message);
+        toast(err.message, true);
+      }
+    } finally {
+      if (streamAbort === controller) {
+        streamAbort = null;
+        activeJob = null;
+        el('start').disabled = false;
+        el('cancel').disabled = true;
+      }
+    }
+  }
+
+  async function pollExternal() {
+    if (!token || activeJob) return;
+    try {
+      const data = await (await api('/api/jobs')).json();
+      const job = data.jobs.find((j) => (j.status === 'running' || j.status === 'queued') && j.id !== observedJobId);
+      if (!job) return;
+      observedJobId = job.id;
+      show('run');
+      el('run-status').textContent = 'Observando execução externa (' + job.command + ')';
+      await follow(job.id, { external: true, command: job.command });
+    } catch {}
+  }
+
+  async function startJob() {
+    const workspace = el('workspace').value;
+    const command = el('command').value;
+    const args = splitArgs(el('args').value);
+    el('start').disabled = true;
+    activeJob = 'pending';
+    try {
+      const res = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ command, workspace, args }) });
+      const data = await res.json();
+      renderStages('queued', false);
+      await follow(data.job_id);
+    } catch (err) {
+      activeJob = null;
+      toast(err.message, true);
+      el('start').disabled = false;
+    }
+  }
+
+  async function cancelJob() {
+    if (!activeJob) return;
+    try {
+      await api('/api/jobs/' + encodeURIComponent(activeJob) + '/cancel', { method: 'POST' });
+      toast('Cancelamento enviado (SIGINT).');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  async function loadJobs() {
+    const box = el('jobs');
+    try {
+      const data = await (await api('/api/jobs')).json();
+      if (!data.jobs.length) { box.innerHTML = '<div class="empty">Nenhum job registrado.</div>'; return; }
+      box.innerHTML = '';
+      for (const job of data.jobs.slice(0, 30)) {
+        const row = document.createElement('div');
+        row.className = 'job';
+        const head = document.createElement('div');
+        head.className = 'job-head';
+        const left = document.createElement('div');
+        const title = document.createElement('div');
+        title.textContent = job.command + ' · ' + job.id;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = (job.workspace || '—') + ' · ' + (job.created_at || '');
+        left.append(title, meta);
+        const pill = document.createElement('span');
+        const status = job.status || 'unknown';
+        pill.className = 'pill ' + (status === 'done' ? 'ok' : (status === 'failed' || status === 'canceled' ? 'err' : ''));
+        pill.textContent = LABELS[status] || status;
+        head.append(left, pill);
+        row.appendChild(head);
+        if (job.artifact && job.artifact.id) {
+          const video = document.createElement('video');
+          video.controls = true; video.playsInline = true;
+          video.setAttribute('aria-label', 'Vídeo do job ' + job.id);
+          row.appendChild(video);
+          api('/api/artifacts/' + encodeURIComponent(job.artifact.id))
+            .then((res) => res.blob())
+            .then((blob) => { const url = URL.createObjectURL(blob); blobs.push(url); video.src = url; })
+            .catch(() => {});
+        }
+        box.appendChild(row);
+      }
+    } catch (err) {
+      box.innerHTML = '<div class="empty">' + err.message + '</div>';
+    }
+  }
+
+  for (const button of document.querySelectorAll('nav button')) {
+    button.addEventListener('click', () => show(button.dataset.screen));
+  }
+  el('start').addEventListener('click', startJob);
+  el('cancel').addEventListener('click', cancelJob);
+  el('goto-result').addEventListener('click', () => show('result'));
+  el('command').addEventListener('change', () => {
+    const value = el('command').value;
+    const hint = {
+      render: 'packages/editplan.json --caption-template mrbeast-yellow',
+      'auto-clip': 'assets/AST-xxxxxxxx.mp4 --no-captions --format 9:16',
+      batch: 'packages --stop-on-error',
+      cutout: 'assets/AST-xxxxxxxx.mp4 --background packs/pack.mp4',
+      onboard: '--mode dark --dest .',
+    }[value] || '';
+    el('args').value = hint;
+  });
+  window.addEventListener('beforeunload', () => { for (const url of blobs) URL.revokeObjectURL(url); });
+
+  if (!token) {
+    const input = prompt('Token da sessão (aparece no fragmento #t= da URL impressa pelo serve):');
+    if (input) { token = input.trim(); sessionStorage.setItem('esq.token', token); }
+  }
+  if (token) {
+    loadTemplates();
+    renderStages('queued', false);
+    pollExternal();
+    setInterval(pollExternal, 1500);
+  }
+})();
+</script>
+</body>
+</html>

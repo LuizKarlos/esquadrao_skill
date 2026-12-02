@@ -43,6 +43,7 @@ A tabela a seguir estabelece as equivalências obrigatórias entre os conceitos 
 | `esquadrao studio init` | **Inicialização de Workspace** | Criação atômica da estrutura de pastas (`assets/`, `packages/`, `artifacts/`) e do manifesto `studio.json`. |
 | `esquadrao studio` | **Estúdio Local de Produção** | Pipeline de decupagem, junção de fontes e aplicação de filtros de áudio/vídeo em `assets/`, `packages/` e `artifacts/`. |
 | `esquadrao studio batch` | **Renderização em Lote** | Renderiza todos os planos `*.json` de um diretório em sequência e agrega o QA (CLI-07). |
+| `esquadrao studio serve` | **Companion Visual Local** | Servidor HTTP/SSE em Node stdlib, restrito a `127.0.0.1`, que observa jobs disparados pela LLM e, opcionalmente, dispara **1 job por vez** pela UI; telemetria em `<stateDir>/jobs/`, previews de 5 s por template e allowlist de workspaces. Sem Next.js, banco ou nuvem. **Entregue (CLI-15).** |
 | `EditPlan v1` | **Plano de Corte e Edição** | Esquema JSON determinístico com trilhas, cortes milimétricos e textos. |
 | `mode: "dark"` | **Canais Dark / Vídeo Rápido** | Renderização sem necessidade de gravação prévia, usando fundos e tipografia. |
 | `mode: "edit_only"` | **Decupagem Contígua** | Seleção e união rápida de trechos com transições suaves e ritmo acelerado. |
@@ -65,6 +66,7 @@ A tabela a seguir estabelece as equivalências obrigatórias entre os conceitos 
 | **"O CLI pode apagar arquivos de vídeo originais?"** | **NÃO.** O estúdio opera em modo estritamente não destrutivo. Os arquivos originais importados são mantidos intactos e os novos vídeos são salvos em `artifacts/`. |
 | **"O comando onboard exige parâmetros complexos?"** | **NÃO.** Executado sem parâmetros (`esquadrao onboard`), ele abre um assistente de terminal interativo com perguntas simples de múltipla escolha. |
 | **"O CLI depende de dependências pesadas no package.json?"** | **NÃO.** A seção `dependencies` do `package.json` é vazia (`{}`). O CLI usa estritamente a biblioteca padrão do Node.js. A transcrição local opcional requer `@xenova/transformers`, declarada em `optionalDependencies`; se a instalação opcional falhar, `--local` retorna erro acionável. |
+| **"O `esquadrao studio serve` precisa de Next.js, banco de dados, nuvem ou chaves de produção?"** | **NÃO.** O servidor (CLI-15) roda 100% localmente, faz bind exclusivo em `127.0.0.1`, usa apenas a stdlib do Node.js e não lê nem expõe `OPENAI_API_KEY`, Supabase ou Stripe. Não há build de front-end, banco, telemetria remota ou upload. |
 
 ---
 

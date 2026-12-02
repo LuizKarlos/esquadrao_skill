@@ -4,7 +4,7 @@
 > **Funil Integrado:** `LuizKarlos/esquadrao_funil`
 > **Esteira Viva:** Este roadmap governa o ciclo de desenvolvimento, os testes contínuos e os marcos de entrega do pacote `@esquadrao/cli`.
 > **Autoridades Canônicas:** [`SPEC.md`](./SPEC.md), [`GLOSSARY.md`](./GLOSSARY.md), [`README.md`](./README.md)
-> **Estado de Conformidade (2026-11-11):** 96 testes com skips condicionais de Whisper local, lint em 40 arquivos aprovado; Fases 1 a 4 entregues; Fase 5 em andamento.
+> **Estado de Conformidade (2026-11-11):** 129 testes com skips condicionais de Whisper local, lint em 50 arquivos aprovado; Fases 1 a 4 entregues; Fase 5 em andamento.
 > **Legenda:** `[x]` = implementado e testado; `[ ]` = previsto, pendente ou demonstração.
 
 ---
@@ -50,7 +50,7 @@
 ---
 
 ## Fase 3: Motor de Vídeo Studio e Pipeline FFmpeg
-> **Status:** Motor base, templates, split top/bottom, batch, ducking dinâmico e cutout entregues; cutout segue experimental.
+> **Status:** Motor base, templates, split top/bottom, batch, ducking dinâmico, cutout e companion visual (`studio serve`, CLI-15) entregues; cutout segue experimental.
 > **Objetivo:** Construir o pipeline local completo de decupagem, importação, queima de legendas seguras e inspeção automatizada de QA.
 
 - [x] **3.1. Gerenciamento do Workspace do Estúdio:**
@@ -87,6 +87,14 @@
   - [x] Suporte operacional a `--broll` e `--music` diretamente no comando `esquadrao studio auto-clip` para produção autônoma.
   - [x] Documentação de `--broll` e `--music` no help do comando (CLI-10): flags operacionais registradas no `studio`.
   - [x] Renderização em lote (`studio batch`, CLI-07): varredura de planos e relatório agregado de QA.
+- [x] **3.9. Companion Visual Local e Observabilidade Ao Vivo (CLI-15):**
+  - [x] Subcomando `esquadrao studio serve [--port 4310] [--dest <workspace>] [--no-open] [--json]`, 100% Node stdlib, com `dependencies: {}`.
+  - [x] Ponte de telemetria em `<stateDir>/jobs/<job_id>/` (`job.json`, `events.ndjson`, `pid`, escrita atômica `tmp` + `renameSync`) instrumentando `render`, `auto-clip`, `batch`, `cutout` e `onboard` sem alterar suas saídas CLI/JSON.
+  - [x] Cache sob demanda de previews de 5 s (`-an`) por preset em `<stateDir>/previews/`, reutilizando o motor `drawtext` e as fontes de `assets/fonts/`.
+  - [x] Rotas `GET /`, `/api/catalog`, `/api/previews/:id.mp4` (Range), `/api/workspaces`, `/api/jobs`, `/api/jobs/:id/events` (SSE), `POST /api/jobs`, `POST /api/jobs/:id/cancel` e `GET /api/artifacts/:id` (Range/206).
+  - [x] Estágios `queued` → `importing` → `detecting_silence` → `transcribing` → `planning` → `rendering` → `qa` → `done|failed|canceled`, com resumo humano determinístico do `EditPlan v1` e logs sanitizados.
+  - [x] Trava de segurança: bind `127.0.0.1`, token efêmero, `<stateDir>` multiplataforma, allowlist `workspaces.json`, `execFile`/`spawn` sem shell e zero leitura/exposição de `OPENAI_API_KEY`, Supabase ou Stripe.
+  - [x] Contrato completo e critérios de aceite em [`SPEC.md §2.2.16`](./SPEC.md#2216-companion-visual-local-e-observabilidade-ao-vivo-esquadrao-studio-serve) e [`§8.3`](./SPEC.md#prioridade-p1-completude-funcional-do-pipeline-de-midia).
 
 ---
 
@@ -112,8 +120,8 @@
 > **Issue GitHub Ativa:** [#26 — Publicar @esquadrao/cli no npm](https://github.com/LuizKarlos/esquadrao_skill/issues/26)
 
 - [ ] **5.1. Homologação da Publicação:**
-  - [x] Testes unitários com cobertura total de 96 testes (skips condicionais de Whisper local).
-  - [x] Linting nativo `node scripts/lint.js` aprovado em todos os 40 arquivos.
+  - [x] Testes unitários com cobertura total de 129 testes (skips condicionais de Whisper local).
+  - [x] Linting nativo `node scripts/lint.js` aprovado em todos os 50 arquivos.
   - [x] Documentação canônica integrada (`SPEC.md`, `ROADMAP.md`, `GLOSSARY.md`, `README.md`).
   - [x] Abertura do repositório para visibilidade pública no GitHub (`LuizKarlos/esquadrao_skill` público).
   - [x] Publicação do pacote no registro npm oficial (`@esquadrao/cli@1.7.0` publicado e ativo em latest).
@@ -150,6 +158,8 @@
   *Critério de aceite:* Implementar `--caption-template <id>` e `captions[].template` com os nove IDs de [`references/caption-templates.md`](./skill-media-producer/references/caption-templates.md), fallback de fontes e teste de render por template.
 - [x] **CLI-13: Split permanente no `auto-clip`** — resolvido em 1.6.0; `--layout split_bottom --overlay-duration full`.
   *Critério de aceite:* `auto-clip --broll pack.mp4 --layout split_bottom` gera 1080×1920 com orador no topo e pack na base durante todo o clipe, pack silenciado e em loop, áudio original preservado e teste de render.
+- [x] **CLI-15: Companion visual local e observabilidade ao vivo (`studio serve`)** — resolvido; implementação em `src/studio/` e UI em `assets/studio-ui/`.
+  *Critério de aceite:* servidor Node stdlib em `127.0.0.1` com token efêmero e allowlist; telemetria em `<stateDir>/jobs/<job_id>/` (`job.json`, `events.ndjson`, `pid`, escrita atômica) observando `render`/`auto-clip`/`batch`/`cutout`/`onboard` sem alterar suas saídas; previews de 5 s (`-an`) por template; rotas e SSE com os estágios canônicos; cancelamento por `SIGINT`; `GET /api/artifacts/:id` e `GET /api/previews/:id.mp4` com HTTP Range/206; zero leitura ou exposição de `OPENAI_API_KEY`, Supabase ou Stripe; `dependencies: {}` preservado e `tests/serve.test.js` verde.
 
 ### Prioridade P2 (Polimento de Interface e Higiene de Repositório)
 - [x] **CLI-09: Depreciação e remoção do alias legado `esquadrao-skill`** — resolvido em 1.7.0.
@@ -157,7 +167,7 @@
 - [x] **CLI-10: Atualização do manual de ajuda de `studio`** — resolvido em 1.6.0; `--broll`, `--music`, `--layout` e `--overlay-duration` no help.
   *Critério de aceite:* Documentar flags `--broll` e `--music` na saída de `esquadrao studio auto-clip --help`.
 - [x] **CLI-11: Alinhamento contínuo de referências documentais** — resolvido em 1.7.0 com testes de contrato de documentação.
-  *Critério de aceite:* Manter métricas de teste (96 com skips condicionais), contagem de lint (40 arquivos) e estrutura real do estúdio sincronizadas nos testes de documentação.
+  *Critério de aceite:* Manter métricas de teste (129 com skips condicionais), contagem de lint (50 arquivos) e estrutura real do estúdio sincronizadas nos testes de documentação.
 - [x] **CLI-14: Recorte de pessoa com troca de fundo (cutout)** — resolvido em 1.6.0 como experimental; `studio cutout --background`.
   *Critério de aceite:* `studio cutout --background pack.mp4 --engine rembg` com dependências Python, máscara por frame, correção RGB/BGR, refino GrabCut e erro acionável sem `rembg`; cache de máscaras e GPU ainda pendentes.
 

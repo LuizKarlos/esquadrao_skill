@@ -121,6 +121,35 @@ esquadrao studio auto-clip ./caminho/meu-video.mp4 --dest ./workspace --json
 
 > **Templates de legenda:** o catálogo canônico tem nove presets em [`references/caption-templates.md`](references/caption-templates.md), disponíveis no CLI 1.5.0 via `--caption-template <id>` ou `captions[].template`. `--caption-style impact|word|full` permanece como legado.
 
+### Acompanhamento visual no navegador (`studio serve` — CLI-15)
+
+> **Confirme a versão antes de oferecer.** O subcomando existe desde o CLI-15; em instalações anteriores, `esquadrao studio serve --help` falha e você deve usar o caminho de terminal descrito no fim desta seção.
+
+**Ofereça assim:**
+
+```bash
+# Sobe o companion local no workspace atual (porta padrão 4310; abre o navegador)
+esquadrao studio serve --dest ./workspace
+
+# Sem abrir o navegador (para o usuário abrir a URL impressa) ou em porta alternativa
+esquadrao studio serve --dest ./workspace --no-open --port 4310
+```
+
+- **O que o usuário vê:** os **nove templates de legenda** com preview de 5 s, os packs descritos no catálogo `.esquadrao/broll-catalog.json` (campo `pack`, `description` e `tags`), o job em andamento e o vídeo final aprovado pelo QA.
+- **Modo híbrido:** a LLM continua executando `import`, `auto-clip`, `render` e `batch` no terminal; o servidor apenas observa. A UI pode disparar **um job por vez**, no workspace autorizado.
+- **Estágios exibidos:** `queued` → `importing` → `detecting_silence` → `transcribing` → `planning` → `rendering` → `qa` → `done`/`failed`/`canceled`, com resumo humano do `EditPlan` e logs sem credenciais.
+- **Segurança, diga em uma frase:** roda só em `127.0.0.1`, com token efêmero e allowlist de workspaces; não abre porta para a rede, não usa nuvem e não lê `OPENAI_API_KEY`, Supabase ou Stripe. Nunca peça ao usuário para expor a porta, criar túnel ou colar chaves para "habilitar a tela".
+
+**Se a instalação for anterior ao CLI-15, entregue o mesmo acompanhamento por texto:**
+
+```bash
+esquadrao studio caption-templates --json          # os nove presets e parâmetros
+cat ./workspace/.esquadrao/broll-catalog.json      # packs e descrições para escolher B-roll
+esquadrao studio render ./workspace/packages/editplan.json --dest ./workspace --json
+```
+
+Peça ao usuário para abrir o MP4 em `artifacts/` e relate estágio, artefato e resultado do QA em texto.
+
 ---
 
 ## 3. Modelos Canônicos de EditPlan v1 (Prontos para LLM sem Alucinação)
@@ -317,6 +346,7 @@ esquadrao studio auto-clip ./caminho/meu-video.mp4 --dest ./workspace --json
    - **Split permanente:** `auto-clip --broll <pack> --layout split_bottom --overlay-duration full` mantém o orador no topo e o pack na base durante todo o clipe; o pack é repetido em loop e o áudio original é preservado.
    - O layout `split_top` está implementado desde 1.7.0: orador na metade inferior e pack na metade superior, com loop (CLI-06).
    - **Recorte de pessoa com troca de fundo:** disponível em `studio cutout <video> --background <pack> --python <interpretador>`, como experimental. Requer Python com `rembg`, `onnxruntime`, `opencv-python-headless`, `numpy` e Pillow; ~18–20 min de CPU por 60 s em 15 fps. Não prometa tempo real nem qualidade de estúdio. Detalhes em [`references/composicoes-especiais.md`](./references/composicoes-especiais.md).
+   - **Cutout não é layout:** `overlays[].layout` aceita exclusivamente `fullscreen`, `pip`, `split_bottom` e `split_top`. Recorte de pessoa é o subcomando separado `studio cutout`, com `--background`; nunca escreva `layout: "cutout"` em um EditPlan nem prometa corte de pessoa via `--layout`.
 7. **Verificação Técnica Independente:** Sempre execute `studio qa` com `--plan` para validar integridade antes de concluir a tarefa.
 8. **Renderização em Lote:** Para múltiplos planos, use `esquadrao studio batch <dir> --dest <workspace> --json`; o comando renderiza em sequência e agrega o QA (CLI-07).
 9. **Onboarding Real:** O comando `esquadrao onboard --mode podcast_clip` usa o pipeline real de `auto-clip`; os modos `dark` e `edit_only` continuam gerando planos guiados.
