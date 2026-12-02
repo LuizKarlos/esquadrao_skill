@@ -6,6 +6,29 @@ O formato segue as diretrizes do [Keep a Changelog](https://keepachangelog.com/p
 
 ---
 
+## [1.9.0] - 2026-12-02
+
+### Added
+
+- **Companion visual local (`esquadrao studio serve`, CLI-15):** servidor HTTP/SSE em `127.0.0.1` (porta padrão 4310) com token efêmero de 32 bytes, allowlist de workspaces em `<stateDir>/workspaces.json` e UI estática autocontida em três telas (Catálogo Visual, Execução Ao Vivo e Resultado & QA).
+- **Telemetria padrão dos subcomandos:** `render`, `auto-clip`, `batch`, `cutout` e `onboard` gravam `job.json`, `events.ndjson` e `pid` em `<stateDir>/jobs/<job_id>/` com escrita atômica (`tmp` + `renameSync`), estágios canônicos e logs sanitizados. `ESQUADRAO_JOB_DIR` é reutilizado quando definido; `ESQUADRAO_NO_TELEMETRY=1` desativa.
+- **Previews de legenda sob demanda:** clipes de 5 s (`-an`) por preset em `<stateDir>/previews/<id>-<hash8>.mp4`, reutilizando o motor `drawtext` e as fontes de `assets/fonts/`.
+- **Rotas:** `GET /`, `/api/catalog`, `/api/previews/:id.mp4`, `/api/workspaces`, `/api/jobs`, `/api/jobs/:id/events` (SSE), `POST /api/jobs`, `POST /api/jobs/:id/cancel` e `GET /api/artifacts/:id`, com HTTP Range/206 nos MP4 e fila de 1 job por vez na UI.
+- **Suíte de contrato:** `tests/serve.test.js` cobre os nove critérios de aceite do CLI-15, incluindo regressão byte a byte das saídas CLI/`--json`.
+
+### Alterado
+
+- O processo filho iniciado pelo `serve` sempre recebe `--dest <workspace>`; `--dest` enviado pelo cliente é rejeitado com 400.
+- `onboard --help` não cria diretório de job.
+
+### Segurança
+
+- Bind exclusivo em `127.0.0.1`, token exigido em `/api/*`, `execFile`/`spawn` com `shell: false` e ambiente do filho sem `OPENAI_API_KEY`, Supabase ou Stripe.
+
+### Testes
+
+- 129 testes (127 aprovados + 2 skips condicionais), lint em 50 arquivos JS + 2 Python.
+
 ## [1.8.0] - 2026-11-23
 
 ### Added
